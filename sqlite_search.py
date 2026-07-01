@@ -72,23 +72,25 @@ def is_sqlite_zip_member(zf, info):
 
 def find_sqlite_files_in_zip(zip_path, stop_event, extract_dir):
     """
-    Extract candidate SQLite members from a zip file (recursively, including
-    nested zips at any depth inside the archive's folder structure) into
-    extract_dir, yielding (extracted_path, display_path) tuples.
-    display_path mirrors the original location inside the archive, e.g.
-    'archive.zip/sub/folder/file.db'.
+    Extract candidate SQLite members from a zip file into extract_dir,
+    yielding (extracted_path, display_path) tuples.
+
+    Extracted files are stored as flat numbered files (0.db, 1.db, ...) so
+    that zip-internal paths containing characters illegal on Windows (colons
+    in timestamps, pipes, backslashes, etc.) never touch the local filesystem.
+    display_path preserves the original path inside the archive for reporting.
     """
     try:
         with zipfile.ZipFile(zip_path) as zf:
+            counter = 0
             for info in zf.infolist():
                 if stop_event.is_set():
                     return
                 if not is_sqlite_zip_member(zf, info):
                     continue
-                # Preserve relative folder structure when extracting, to avoid name clashes.
-                safe_rel_path = info.filename.replace("\\", "/").lstrip("/")
-                target_path = os.path.join(extract_dir, safe_rel_path)
-                os.makedirs(os.path.dirname(target_path), exist_ok=True)
+                # Plain numeric filename avoids every platform path issue.
+                target_path = os.path.join(extract_dir, f"{counter}.db")
+                counter += 1
                 with zf.open(info) as src, open(target_path, "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 display_path = f"{os.path.basename(zip_path)}/{info.filename}"
